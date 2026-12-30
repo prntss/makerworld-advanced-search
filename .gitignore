@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.crx
+*.zip
+node_modules/
+dist/
+test-results/
+playwright-report/

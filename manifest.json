@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "MakerWorld Advanced Search",
+  "version": "0.3.0",
+  "description": "Filter loaded MakerWorld search results using all, any, and excluded terms.",
+  "content_scripts": [{
+    "matches": ["https://makerworld.com/*"],
+    "js": ["filter.js", "content.js"],
+    "css": ["style.css"],
+    "run_at": "document_idle"
+  }]
+}

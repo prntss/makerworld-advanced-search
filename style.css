@@ -1,0 +1,28 @@
+#mw-advanced-search { position: fixed; z-index: 2147483647; right: 20px; bottom: 20px; font: 14px/1.4 system-ui, sans-serif; }
+#mw-advanced-search summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; background: #006849; color: white; padding: 12px 18px; border-radius: 24px; border: 1px solid white; box-shadow: 0 3px 14px #0004; }
+#mw-advanced-search summary:hover { background: #004c35; }
+#mw-advanced-search details[open] summary::after { content: "×"; font-size: 18px; line-height: 1; }
+#mw-advanced-search .mw-fields {
+  box-sizing: border-box; position: absolute; right: 0; bottom: 54px;
+  max-height: calc(100dvh - 96px); overflow: auto; width: min(280px, calc(100vw - 40px));
+  padding: 16px; border: 1px solid #555; border-radius: 14px;
+  background: #242424; color: #fafafa; box-shadow: 0 6px 24px #0005;
+  display: grid; gap: 12px; color-scheme: dark;
+}
+#mw-advanced-search label { display: block; font-weight: 600; }
+#mw-advanced-search input {
+  box-sizing: border-box; width: 100%; margin-top: 4px; padding: 7px 9px;
+  color: white; background: #151515; border: 1px solid #666; border-radius: 6px;
+  font: 400 14px/1.4 system-ui, sans-serif;
+}
+#mw-advanced-search input::placeholder { color: #999; }
+#mw-advanced-search input:focus-visible { outline: 2px solid #45d4a1; }
+#mw-advanced-search footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#mw-advanced-search p { margin: 0; font-size: 13px; color: #87e8bf; }
+#mw-advanced-search button { flex: none; padding: 6px 9px; cursor: pointer; border-radius: 6px; border: 1px solid #666; color: white; background: #383838; font: inherit; }
+#mw-advanced-search small { font-size: 12px; color: #ccc; }
+.mw-filter-hidden { display: none !important; }
+#mw-advanced-search .mw-auto, #mw-advanced-search .mw-progress { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+#mw-advanced-search .mw-auto input { width: 16px; height: 16px; margin: 0; accent-color: #008961; }
+#mw-advanced-search .mw-progress { justify-content: space-between; }
+#mw-advanced-search .mw-progress:empty { display: none; }

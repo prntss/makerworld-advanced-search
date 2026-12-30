@@ -1,0 +1,7 @@
+# Changelog
+
+## v0.3.0
+
+- Filter MakerWorld model and collection cards using required, optional, and excluded terms with support for quoted phrases and accent-insensitive matching.
+- Show matching counts and close gaps in the results grid as filters change.
+- Automatically scroll up to five times to find 24 matches, with controls to stop or disable auto-loading.
