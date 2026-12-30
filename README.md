@@ -1,4 +1,4 @@
-# MakerWorld Advanced Search
+# <img src="icons/32.png" width="32" height="32" alt=""> MakerWorld Advanced Search
 
 [MakerWorld](https://makerworld.com/)’s search box didn’t support the advanced search operators I wanted, so I built this simple Chrome extension to help me find models. It also works in Edge.
 
