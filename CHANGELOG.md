@@ -4,6 +4,8 @@
 
 - Choose which collections, crowdfunding campaigns, MakerLab cards, and related searches to hide with four independent toggles, all off by default.
 - Keep unchanged results stable during page updates and limit auto-loading even when new cards arrive continuously.
+- Open settings from the green sliders in the search bar. The button shows a spinner during advanced searches and auto-loading.
+- Keep the loading notice active while MakerWorld adds cards after the last automatic scroll and distinguish paused loading from a completed search.
 
 ## v0.3.0
 

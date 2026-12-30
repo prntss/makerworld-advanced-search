@@ -12,10 +12,10 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     const page = await context.newPage();
     page.setDefaultTimeout(2500);
     await page.route('https://makerworld.com/**', route => route.fulfill({
-      contentType: 'text/html',
-      body: '<main><a href="/en/models/123-test"><img>Skadis bracket</a><a href="/en/collections/456">Shelf</a></main>'
+      contentType: 'text/html; charset=utf-8',
+      body: '<div class="search-input" style="position:sticky;top:0;display:flex;z-index:1"><div class="search-icon-box"><svg width="16" height="16"></svg></div><input type="text"></div><main><a href="/en/models/123-test"><img>Skadis bracket</a><a href="/en/collections/456">Shelf</a></main>'
     }));
-    const launcher = page.locator('#mw-advanced-search summary');
+    const launcher = page.locator('.search-input #mw-advanced-button');
     for (const path of ['/en/search/models?keyword=test', '/en/models/123-test', '/en', '/search']) {
       await page.goto('https://makerworld.com' + path);
       console.log(path, 'launcher visible:', await launcher.isVisible());
@@ -55,6 +55,8 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     assert.ok(await page.getByText('Hooks').isVisible());
     await page.getByText('Clear filters').click();
     const campaign = page.getByRole('checkbox', { name: /Crowdfunded/ });
+    const notice = page.getByText('MakerWorld Advanced Search: No loaded results match', { exact: false });
+    const loading = page.getByText('Loading more results and applying your filters. Please wait.', { exact: false });
     const autoLoad = page.getByRole('checkbox', { name: /Auto-load/ });
     await autoLoad.uncheck();
     const appendCampaign = () => page.locator('main').evaluate(grid => {
@@ -69,9 +71,12 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     await page.getByText('3 of 4 loaded cards').waitFor();
     assert.equal(await page.getByText('Adaptive Grid').isVisible(), false);
     await page.locator('[data-field=all]').fill('adaptive');
+    await launcher.click();
+    await notice.waitFor();
     await page.locator('main').evaluate(grid => grid.insertAdjacentHTML('beforeend',
       '<a href="/en/collections/321">Adaptive tools</a>'));
-    await page.getByText('1 of 5 loaded cards').waitFor();
+    await notice.waitFor({ state: 'hidden' });
+    await launcher.click();
     await page.getByText('Clear filters').click();
     assert.equal(await campaign.isChecked(), false);
     assert.ok(await page.getByText('Adaptive Grid').isVisible());
@@ -81,7 +86,11 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     await page.waitForFunction(() => [...document.querySelectorAll('a[href*="/crowdfunding/"]')]
       .every(link => !link.getClientRects().length));
     await launcher.click();
+    await page.locator('[data-field=all]').fill('absent');
+    await notice.waitFor();
     await page.getByText('Clear filters').click();
+    assert.equal(await notice.isVisible(), false);
+    console.log('Crowdfunding, no matches, late results and clearing passed');
     const makerLab = page.getByRole('checkbox', { name: /MakerLab/ });
     const collections = page.getByRole('checkbox', { name: /Collections/ });
     assert.equal(await collections.isChecked(), false);
@@ -192,16 +201,46 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     await page.getByText('24 of 42 loaded cards').waitFor({ timeout: 6000 });
     assert.equal(await page.evaluate(() => scrollY), 0);
     assert.equal(await page.locator('main a:visible').count(), 24);
+    assert.equal(await loading.isVisible(), false);
+    assert.equal(await notice.isVisible(), false);
     console.log('Two more batches filtered, scroll restored');
     await page.locator('[data-field=all]').fill('shelf');
     await page.getByRole('button', { name: 'Stop' }).waitFor();
-    assert.ok(await page.evaluate(() => scrollY > 0));
+    assert.ok(await loading.isVisible());
+    assert.equal(await notice.isVisible(), false);
+    const spinner = () => launcher.evaluate(icon =>
+      getComputedStyle(icon, '::after').animationName === 'mw-loading' &&
+      getComputedStyle(icon.querySelector('svg')).visibility === 'hidden');
+    assert.ok(await spinner());
+    assert.ok(await page.locator('.search-icon-box svg').isVisible());
+    const scrollBeforeToggle = await page.evaluate(() => scrollY);
+    await launcher.click();
+    assert.ok(await spinner());
+    await launcher.click();
+    assert.ok(scrollBeforeToggle > 0);
+    assert.equal(await page.evaluate(() => scrollY), scrollBeforeToggle);
     await page.getByRole('button', { name: 'Stop' }).click();
     assert.equal(await page.evaluate(() => scrollY), 0);
+    assert.equal(await spinner(), false);
+    assert.equal(await loading.isVisible(), false);
+    assert.equal(await notice.isVisible(), false);
     await page.locator('[data-field=all]').fill('unknown');
+    await page.getByText('0 of 42 loaded cards').waitFor();
+    assert.ok(await loading.isVisible());
+    assert.equal(await notice.isVisible(), false);
+    await page.getByRole('button', { name: 'Stop' }).waitFor();
+    assert.ok(await loading.isVisible());
+    assert.equal(await notice.isVisible(), false);
     await page.getByText('No new cards loaded.').waitFor({ timeout: 7500 });
     assert.equal(await page.locator('main a:visible').count(), 0);
-    console.log('Stop and no-growth timeout passed');
+    assert.equal(await spinner(), false);
+    assert.ok(await notice.isVisible());
+    assert.equal(await loading.isVisible(), false);
+    const banner = await page.locator('#mw-result-notice').boundingBox();
+    const gridBounds = await page.locator('main').boundingBox();
+    assert.ok(banner.y + banner.height <= gridBounds.y);
+    assert.equal(banner.x, gridBounds.x);
+    console.log('Search spinner, inline notice, Stop and no-growth timeout passed');
     const auto = page.getByRole('checkbox', { name: /Auto-load/ });
     await auto.uncheck();
     await page.locator('[data-field=all]').fill('hook');
@@ -224,6 +263,61 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     await page.getByText('Auto-load limit reached.').waitFor({ timeout: 8000 });
     assert.equal(await page.evaluate(() => scrollY), 0);
     console.log('Opt-out and attempt limit passed');
+    await page.reload();
+    await launcher.click();
+    assert.equal(await campaign.isChecked(), false);
+    assert.equal(await makerLab.isChecked(), false);
+    await appendCampaign();
+    await insertLab();
+    await page.getByText('4 of 4 loaded cards').waitFor();
+    assert.ok(await page.getByText('Adaptive Grid').isVisible());
+    assert.equal(await labSlots.count(), 1);
+    await page.locator('[data-field=all]').fill('absent');
+    await page.getByText(/Loading more · 1/).waitFor();
+    await page.evaluate(() => {
+      const grid = document.querySelector('main');
+      let id = 100;
+      const stream = setInterval(() => {
+        grid.insertAdjacentHTML('beforeend', `<a href="/en/models/${id++}"><img>Box</a>`);
+        if (id === 120) clearInterval(stream);
+      }, 300);
+    });
+    await page.getByText('Auto-load limit reached.').waitFor({ timeout: 8000 });
+    assert.equal(await page.locator('main a:visible').count(), 0);
+    assert.ok(await loading.isVisible(), 'MakerWorld is still adding cards after the fifth scroll');
+    assert.equal(await notice.isVisible(), false);
+    await page.getByText('0 of 24 loaded cards').waitFor();
+    await notice.waitFor({ timeout: 4000 });
+    assert.equal(await loading.isVisible(), false);
+    console.log('Fresh defaults and continuous loading limit passed');
+
+    // MakerWorld can keep loading on its own after all five scrolls are spent.
+    await page.evaluate(() => {
+      const grid = document.querySelector('main');
+      const section = document.createElement('section');
+      grid.before(section);
+      section.innerHTML = '<div></div><div class="MuiStack-root"><svg></svg></div>' +
+        '<div style="height:40px"></div><div><h1 aria-label="Keep scrolling">Showing results</h1></div>';
+      section.firstElementChild.append(grid);
+    });
+    await loading.waitFor();
+    assert.ok(await spinner());
+    await page.evaluate(() => document.querySelector('.MuiStack-root').remove());
+    await page.getByText(/Loading paused after 24 cards/).waitFor({ timeout: 7000 });
+    assert.equal(await notice.isVisible(), false);
+    await page.evaluate(() => {
+      const grid = document.querySelector('main');
+      grid.insertAdjacentHTML('beforeend', '<a href="/en/models/800"><img>Another box</a>');
+    });
+    await loading.waitFor();
+    await page.evaluate(() => document.querySelector('main').parentElement.nextElementSibling.remove());
+    await notice.waitFor();
+    assert.equal(await spinner(), false);
+    await page.evaluate(() => document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<a href="/en/models/801"><img>Previously absent model</a>'));
+    await notice.waitFor({ state: 'hidden' });
+    assert.ok(await page.getByText('Previously absent model').isVisible());
+    console.log('Site spinner, paused loading, completion and late match passed');
   } finally {
     await context.close();
   }
