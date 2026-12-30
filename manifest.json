@@ -3,6 +3,12 @@
   "name": "MakerWorld Advanced Search",
   "version": "0.3.0",
   "description": "Filter loaded MakerWorld search results using all, any, and excluded terms.",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
   "content_scripts": [{
     "matches": ["https://makerworld.com/*"],
     "js": ["filter.js", "content.js"],

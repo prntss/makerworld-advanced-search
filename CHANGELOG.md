@@ -2,6 +2,7 @@
 
 ## v0.3.1 Unreleased
 
+- Use the green sliders from the MakerWorld search bar as the browser extension icon.
 - Keep MakerWorld’s result tab, sorting, and filters when refining searches and filter new cards as they appear.
 - Use `+required` and `-excluded` terms or quoted phrases directly in MakerWorld’s search box and keep the full query visible after submitting.
 - Choose which collections, crowdfunding campaigns, MakerLab cards, and related searches to hide with four independent toggles, all off by default.
