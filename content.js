@@ -1,9 +1,24 @@
 (() => {
   const panel = document.createElement('section');
   panel.id = 'mw-advanced-search';
-  panel.innerHTML = `<details><summary>
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 4h20l-8 9v6l-4 2v-8z"/></svg>
-    <span>Filters</span></summary><div class="mw-fields">
+  const name = 'MakerWorld Advanced Search';
+  const icon = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8"/>
+    <circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/>
+  </svg>`;
+  const launcher = document.createElement('button');
+  launcher.id = 'mw-advanced-button';
+  launcher.type = 'button';
+  launcher.innerHTML = icon;
+  launcher.title = name;
+  launcher.setAttribute('aria-label', name);
+  launcher.setAttribute('aria-controls', panel.id);
+  launcher.setAttribute('aria-expanded', 'false');
+  panel.hidden = true;
+  panel.setAttribute('aria-label', name);
+  panel.innerHTML = `<div class="mw-fields">
+    <div class="mw-heading">${icon}Advanced Search<button type="button" aria-label="Close advanced search">×</button></div>
     <label>Require all <input data-field="all" placeholder='pegboard "wall mount"'></label>
     <label>Require at least one <input data-field="any" placeholder="holder, bracket"></label>
     <label>Hide if any match <input data-field="excluded" placeholder="skadis, ikea"></label>
@@ -17,13 +32,61 @@
     </fieldset>
     <label class="mw-auto"><input type="checkbox" checked> Auto-load up to 24 matches</label>
     <div class="mw-progress" role="status"></div>
-    <footer><p class="mw-status" role="status"></p><button type="button">Clear filters</button></footer></div></details>`;
+    <footer><p class="mw-status" role="status"></p><button type="button">Clear filters</button></footer></div>`;
+  const notice = document.createElement('div');
+  notice.id = 'mw-result-notice';
+  notice.setAttribute('role', 'status');
+  notice.innerHTML = `${icon}<span><strong>${name}:</strong> </span>`;
+  const noticeText = document.createTextNode('');
+  notice.querySelector('span').append(noticeText);
+  notice.hidden = true;
   document.body.append(panel);
-  const details = panel.querySelector('details');
-  const caption = panel.querySelector('summary span');
   const typeFilters = [...panel.querySelectorAll('.mw-hide input:not([value="discover"])')];
   const hideDiscover = panel.querySelector('[value="discover"]');
   const hasTypeFilter = () => typeFilters.some(input => input.checked);
+  function positionPanel() {
+    if (panel.hidden) return;
+    const rect = launcher.getBoundingClientRect();
+    const below = rect.bottom + 10;
+    const above = rect.top > innerHeight / 2;
+    panel.style.left = Math.max(8, Math.min(rect.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8)) + 'px';
+    panel.style.top = above ? 'auto' : Math.max(8, below) + 'px';
+    panel.style.bottom = above ? Math.max(8, innerHeight - rect.top + 10) + 'px' : 'auto';
+    panel.style.maxHeight = Math.max(100, above ? rect.top - 18 : innerHeight - below - 8) + 'px';
+  }
+  function mountLauncher() {
+    const field = document.querySelector(searchInput);
+    // Keep settings reachable on pages without the search header.
+    if (field) field.after(launcher);
+    else document.body.append(launcher);
+    positionPanel();
+  }
+  function openPanel(open) {
+    panel.hidden = !open;
+    launcher.setAttribute('aria-expanded', String(open));
+    update();
+    positionPanel();
+    if (open) inputs.all.focus({ preventScroll: true });
+    else launcher.focus({ preventScroll: true });
+  }
+  launcher.addEventListener('mousedown', event => event.preventDefault());
+  launcher.addEventListener('click', event => {
+    event.stopPropagation();
+    openPanel(panel.hidden);
+  });
+  panel.querySelector('.mw-heading button').addEventListener('click', () => openPanel(false));
+  document.addEventListener('pointerdown', event => {
+    if (!panel.hidden && !panel.contains(event.target) && !launcher.contains(event.target)) {
+      panel.hidden = true;
+      launcher.setAttribute('aria-expanded', 'false');
+    }
+  }, true);
+  window.addEventListener('resize', positionPanel);
+  window.addEventListener('scroll', positionPanel, { passive: true });
+  function setLoading(busy) {
+    launcher.setAttribute('aria-busy', String(busy));
+    launcher.title = busy ? name + ' — Loading results' : name;
+  }
   const inputs = Object.fromEntries([...panel.querySelectorAll('[data-field]')].map(el => [el.dataset.field, el]));
   const status = panel.querySelector('.mw-status');
   let hidden = new Set();
@@ -50,16 +113,56 @@
   let timer, fillTimer, run;
   let loaded = 0, matches = 0;
 
-  function cancelFill(message = '', restore = true) {
+  let resultsGrid, settleTimer;
+  let lastBatchAt = -Infinity;
+
+  // Filtering can keep MakerWorld's infinite-scroll trigger visible after our last scroll.
+  // Watch the site's own footer and allow a quiet interval between batches.
+  function siteState() {
+    const footer = resultsGrid?.parentElement?.nextElementSibling;
+    // At the end the heading replaces the loader and its scroll trigger.
+    if (footer?.querySelector('h1[aria-label]')) return 'done';
+    if (footer?.matches('.MuiStack-root:has(svg), [role="progressbar"]')) return 'loading';
+    const hasMore = footer?.nextElementSibling?.querySelector('h1[aria-label]');
+    const triggerVisible = hasMore && footer.getBoundingClientRect().top < innerHeight;
+    const remaining = (triggerVisible ? 6000 : 1800) - (performance.now() - lastBatchAt);
+    if (remaining <= 0) return hasMore ? 'paused' : 'done';
+    settleTimer = setTimeout(update, Math.ceil(remaining));
+    return 'loading';
+  }
+
+  function renderNotice() {
+    clearTimeout(settleTimer);
+    const scrolling = Boolean(run || fillTimer) && matches < 24;
+    const state = scrolling ? 'loading' : loaded && !matches ? siteState() : 'done';
+    if (!scrolling) setLoading(state === 'loading');
+    notice.hidden = !loaded || (!scrolling && matches > 0);
+    if (notice.hidden) return;
+    const text = {
+      loading: 'Loading more results and applying your filters. Please wait.',
+      paused: `Loading paused after ${loaded} cards. More results may be available.`,
+      done: 'No loaded results match your filters. Try changing or clearing them.'
+    }[state];
+    if (noticeText.data !== text) noticeText.data = text;
+  }
+
+  function resetFill(restore) {
     clearTimeout(fillTimer);
+    fillTimer = null;
     if (run && restore) window.scrollTo({ top: run.start, behavior: 'instant' });
     run = null;
-    progress.textContent = message;
+  }
+
+  function cancelFill(message = '', restore = true) {
+    resetFill(restore);
+    renderNotice();
+    setText(progress, message);
   }
 
   function nextBatch() {
     if (matches >= 24 || !loaded || document.hidden) return cancelFill();
     if (run.attempts === 5) return cancelFill('Auto-load limit reached.');
+    setLoading(true);
     run.attempts++;
     run.before = loaded;
     progress.replaceChildren(`Loading more · ${run.attempts}/5 `, stop);
@@ -68,15 +171,19 @@
   }
 
   function queueFill() {
-    cancelFill();
-    if (!automatic.checked) return;
+    if (!automatic.checked) return cancelFill();
+    resetFill(true);
+    setText(progress, '');
+    setLoading(false);
     fillTimer = setTimeout(() => {
       update();
-      if (!loaded || matches >= 24 || document.hidden) return;
+      if (!loaded || matches >= 24 || document.hidden) return cancelFill();
       run = { start: window.scrollY, attempts: 0 };
       nextBatch();
     }, 900);
+    renderNotice();
   }
+  const searchInput = '.search-input input[type="text"]';
   function cardFor(link) {
     // The thumbnail and title share a card. Hide its grid slot so results reflow.
     const design = link.closest('.js-design-card');
@@ -103,18 +210,27 @@
   function update() {
     const all = parseTerms(inputs.all.value), any = parseTerms(inputs.any.value), excluded = parseTerms(inputs.excluded.value);
     const next = new Set();
+    const previousCount = loaded;
     loaded = matches = 0;
     const hasTerms = Boolean(all.length || any.length || excluded.length);
     const filterCards = hasTypeFilter() || hasTerms;
     const active = filterCards || hideDiscover.checked;
     const onSearch = /^\/(?:[^/]+\/)?search(?:\/|$)/.test(location.pathname);
+    if (!onSearch || !filterCards) {
+      clearTimeout(settleTimer);
+      resultsGrid = null;
+      lastBatchAt = -Infinity;
+      if (!run && !fillTimer) setLoading(false);
+    }
     if (!onSearch) {
+      notice.hidden = true;
       applyHidden(next);
-      caption.textContent = 'Filters';
+      launcher.removeAttribute('data-active');
       setText(status, 'Search MakerWorld to apply these filters.');
       return;
     }
-    caption.textContent = active ? 'Filters on' : 'Filters';
+    launcher.toggleAttribute('data-active', active);
+    if (!filterCards) notice.hidden = true;
     // Related searches occupy a grid slot but never count as results.
     if (hideDiscover.checked) {
       for (const strip of document.querySelectorAll('[data-trackid^="search-discover-"]')) {
@@ -123,7 +239,7 @@
           getComputedStyle(slot.parentElement).display === 'grid' ? slot : strip);
       }
     }
-    if (!details.open && !filterCards) return applyHidden(next);
+    if (panel.hidden && !filterCards) return applyHidden(next);
     const links = [...document.querySelectorAll('a[href*="/models/"]')].filter(a => /\/models\/\d+/.test(a.getAttribute('href') || ''));
     const collections = new Set([...document.querySelectorAll('a[href*="/collections/"]')]
       .filter(link => /\/collections\/\d+/.test(link.pathname) && !link.closest('nav, header, footer, aside')));
@@ -145,6 +261,10 @@
     if (filterCards) {
       loaded = cards.size;
       matches = matched;
+      resultsGrid = cards.values().next().value?.parentElement;
+      if (loaded > previousCount && (previousCount || run)) {
+        lastBatchAt = performance.now();
+      }
       if (run && matches >= 24) cancelFill();
       else if (run && loaded > run.before) {
         // Schedule once per batch even if cards continue streaming in.
@@ -153,12 +273,18 @@
         fillTimer = setTimeout(nextBatch, 800);
       }
     }
+    renderNotice();
+    if (!notice.hidden) {
+      // Keep one inline status above the grid as batches arrive.
+      const grid = resultsGrid;
+      if (grid && grid !== document.body && notice.nextElementSibling !== grid) grid.before(notice);
+    }
     setText(status, cards.size ? `${matched} of ${cards.size} loaded cards` : 'No cards detected yet.');
   }
   function schedule() {
     if (!timer) timer = setTimeout(() => { timer = null; update(); }, 200);
   }
-  details.addEventListener('toggle', update);
+  window.addEventListener('pagehide', () => cancelFill('', false));
   window.navigation?.addEventListener('currententrychange', () => {
     cancelFill('', false);
     update();
@@ -167,6 +293,7 @@
   window.addEventListener('wheel', yieldToReader, { passive: true });
   window.addEventListener('touchmove', yieldToReader, { passive: true });
   window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !panel.hidden) openPanel(false);
     if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) yieldToReader();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelFill(); });
@@ -190,14 +317,23 @@
   function affectsResults(record) {
     const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
     if (panel.contains(target)) return false;
+    // The native spinner and end marker are siblings of the grid wrapper.
+    if (!matches && target === resultsGrid?.parentElement?.parentElement &&
+        target !== document.body) return true;
     if (target?.closest(resultSelector)) return true;
     return [...record.addedNodes, ...record.removedNodes].some(node =>
       node.nodeType === Node.ELEMENT_NODE && (node.matches(resultSelector) || node.querySelector(resultSelector)));
   }
   new MutationObserver(records => {
-    if (timer || (!details.open && !hideDiscover.checked && !hasTypeFilter() &&
+    // MakerWorld can replace the header after the results page first renders.
+    if (!launcher.isConnected || records.some(record => [...record.addedNodes].some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(searchInput) || node.querySelector(searchInput))))) {
+      mountLauncher();
+    }
+    if (timer || (panel.hidden && !hideDiscover.checked && !hasTypeFilter() &&
         !Object.values(inputs).some(input => input.value))) return;
     if (records.some(affectsResults)) schedule();
   }).observe(document.body, { childList: true, characterData: true, subtree: true });
+  mountLauncher();
   update();
 })();
