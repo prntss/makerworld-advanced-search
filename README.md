@@ -12,6 +12,8 @@ Filter MakerWorld models and collections by words or phrases in the result cards
 
 Search [MakerWorld](https://makerworld.com/) and click **Filters** in the bottom right. For example, search for `pegboard`, enter `hook, holder` under **Require at least one**, and enter `skadis, ikea` under **Hide if any match**.
 
+Under **Hide**, choose Collections, Crowdfunded, MakerLab, or Discover more. All four are off by default.
+
 Use double quotes for phrases like `"wall mount"`. Matching ignores case and accents. Filters reset when you refresh.
 
 Auto-load scrolls up to five times to find 24 matches. Click **Stop** or turn it off to browse manually.
