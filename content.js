@@ -7,16 +7,40 @@
     <label>Require all <input data-field="all" placeholder='pegboard "wall mount"'></label>
     <label>Require at least one <input data-field="any" placeholder="holder, bracket"></label>
     <label>Hide if any match <input data-field="excluded" placeholder="skadis, ikea"></label>
-    <small>Separate words with spaces or commas. Quote phrases.</small>
+    <small>Use commas or spaces. Quote phrases.</small>
+    <fieldset class="mw-hide">
+      <legend>Hide</legend>
+      <label><input type="checkbox" value="collections">Collections</label>
+      <label><input type="checkbox" value="campaigns">Crowdfunded</label>
+      <label><input type="checkbox" value="makerLab">MakerLab</label>
+      <label><input type="checkbox" value="discover">Discover more</label>
+    </fieldset>
     <label class="mw-auto"><input type="checkbox" checked> Auto-load up to 24 matches</label>
     <div class="mw-progress" role="status"></div>
     <footer><p class="mw-status" role="status"></p><button type="button">Clear filters</button></footer></div></details>`;
   document.body.append(panel);
   const details = panel.querySelector('details');
   const caption = panel.querySelector('summary span');
+  const typeFilters = [...panel.querySelectorAll('.mw-hide input:not([value="discover"])')];
+  const hideDiscover = panel.querySelector('[value="discover"]');
+  const hasTypeFilter = () => typeFilters.some(input => input.checked);
   const inputs = Object.fromEntries([...panel.querySelectorAll('[data-field]')].map(el => [el.dataset.field, el]));
   const status = panel.querySelector('.mw-status');
-  const hidden = new Set();
+  let hidden = new Set();
+  function applyHidden(next) {
+    // Showing every card before filtering can retrigger the site's lazy loading.
+    for (const card of hidden) {
+      if (!next.has(card)) card.classList.remove('mw-filter-hidden');
+    }
+    for (const card of next) {
+      if (!card.classList.contains('mw-filter-hidden')) card.classList.add('mw-filter-hidden');
+    }
+    hidden = next;
+  }
+
+  function setText(element, text) {
+    if (element.textContent !== text) element.textContent = text;
+  }
   const automatic = panel.querySelector('.mw-auto input');
   const progress = panel.querySelector('.mw-progress');
   const stop = document.createElement('button');
@@ -78,36 +102,58 @@
   }
   function update() {
     const all = parseTerms(inputs.all.value), any = parseTerms(inputs.any.value), excluded = parseTerms(inputs.excluded.value);
-    for (const node of hidden) node.classList.remove('mw-filter-hidden');
-    hidden.clear();
+    const next = new Set();
     loaded = matches = 0;
-    const active = Boolean(all.length || any.length || excluded.length);
-    if (!/^\/(?:[^/]+\/)?search(?:\/|$)/.test(location.pathname)) {
+    const hasTerms = Boolean(all.length || any.length || excluded.length);
+    const filterCards = hasTypeFilter() || hasTerms;
+    const active = filterCards || hideDiscover.checked;
+    const onSearch = /^\/(?:[^/]+\/)?search(?:\/|$)/.test(location.pathname);
+    if (!onSearch) {
+      applyHidden(next);
       caption.textContent = 'Filters';
-      status.textContent = 'Search MakerWorld to apply these filters.';
+      setText(status, 'Search MakerWorld to apply these filters.');
       return;
     }
     caption.textContent = active ? 'Filters on' : 'Filters';
-    if (!details.open && !active) return;
+    // Related searches occupy a grid slot but never count as results.
+    if (hideDiscover.checked) {
+      for (const strip of document.querySelectorAll('[data-trackid^="search-discover-"]')) {
+        const slot = strip.parentElement;
+        next.add(slot?.children.length === 1 && slot.parentElement &&
+          getComputedStyle(slot.parentElement).display === 'grid' ? slot : strip);
+      }
+    }
+    if (!details.open && !filterCards) return applyHidden(next);
     const links = [...document.querySelectorAll('a[href*="/models/"]')].filter(a => /\/models\/\d+/.test(a.getAttribute('href') || ''));
-    const collections = [...document.querySelectorAll('a[href*="/collections/"]')].filter(a => /\/collections\/\d+/.test(a.getAttribute('href') || ''));
-    const cards = new Set([...links.map(cardFor).filter(Boolean), ...collections]);
+    const collections = new Set([...document.querySelectorAll('a[href*="/collections/"]')]
+      .filter(link => /\/collections\/\d+/.test(link.pathname) && !link.closest('nav, header, footer, aside')));
+    // Campaign thumbnails and titles both link to the same grid item.
+    const campaigns = new Set([...document.querySelectorAll('a[href*="/crowdfunding/"]')]
+      .filter(link => /\/crowdfunding\/\d+/.test(link.pathname))
+      .map(link => link.closest('.card-wrapper')).filter(Boolean));
+    const makerLab = new Set(document.querySelectorAll('[data-trackid^="makerlab-card-"]:has(a[href*="/makerlab/"])'));
+    const groups = { collections, campaigns, makerLab };
+    const excludedGroups = typeFilters.filter(input => input.checked).map(input => groups[input.value]);
+    const cards = new Set([...links.map(cardFor).filter(Boolean), ...collections, ...campaigns, ...makerLab]);
     let matched = 0;
     for (const card of cards) {
-      if (matchesTerms(card.textContent || '', all, any, excluded)) matched++;
-      else { card.classList.add('mw-filter-hidden'); hidden.add(card); }
+      const excludedType = excludedGroups.some(group => group.has(card));
+      if (!excludedType && (!hasTerms || matchesTerms(card.textContent || '', all, any, excluded))) matched++;
+      else next.add(card);
     }
-    if (active) {
+    applyHidden(next);
+    if (filterCards) {
       loaded = cards.size;
       matches = matched;
       if (run && matches >= 24) cancelFill();
       else if (run && loaded > run.before) {
-        run.before = loaded;
+        // Schedule once per batch even if cards continue streaming in.
+        run.before = Infinity;
         clearTimeout(fillTimer);
         fillTimer = setTimeout(nextBatch, 800);
       }
     }
-    status.textContent = cards.size ? `${matched} of ${cards.size} loaded cards` : 'No cards detected yet.';
+    setText(status, cards.size ? `${matched} of ${cards.size} loaded cards` : 'No cards detected yet.');
   }
   function schedule() {
     if (!timer) timer = setTimeout(() => { timer = null; update(); }, 200);
@@ -126,7 +172,32 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelFill(); });
   automatic.addEventListener('change', queueFill);
   for (const input of Object.values(inputs)) input.addEventListener('input', () => { schedule(); queueFill(); });
-  panel.querySelector('button').addEventListener('click', () => { cancelFill(); for (const input of Object.values(inputs)) input.value = ''; update(); });
-  new MutationObserver(records => { if ((details.open || hidden.size || Object.values(inputs).some(input => input.value)) && records.some(r => !panel.contains(r.target))) schedule(); }).observe(document.body, { childList: true, subtree: true });
+  hideDiscover.addEventListener('change', update);
+  for (const toggle of typeFilters) {
+    toggle.addEventListener('change', () => { queueFill(); update(); });
+  }
+  panel.querySelector('footer button').addEventListener('click', () => {
+    cancelFill();
+    hideDiscover.checked = false;
+    for (const toggle of typeFilters) toggle.checked = false;
+    for (const input of Object.values(inputs)) input.value = '';
+    update();
+  });
+  const resultSelector = [
+    '[data-trackid^="search-discover-"]', '.card-wrapper', '.js-design-card', '[data-trackid^="makerlab-card-"]',
+    'a[href*="/models/"]', 'a[href*="/collections/"]', 'a[href*="/crowdfunding/"]'
+  ].join(',');
+  function affectsResults(record) {
+    const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+    if (panel.contains(target)) return false;
+    if (target?.closest(resultSelector)) return true;
+    return [...record.addedNodes, ...record.removedNodes].some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(resultSelector) || node.querySelector(resultSelector)));
+  }
+  new MutationObserver(records => {
+    if (timer || (!details.open && !hideDiscover.checked && !hasTypeFilter() &&
+        !Object.values(inputs).some(input => input.value))) return;
+    if (records.some(affectsResults)) schedule();
+  }).observe(document.body, { childList: true, characterData: true, subtree: true });
   update();
 })();

@@ -53,6 +53,119 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     await page.locator('[data-field=excluded]').fill('skadis, ikea');
     await page.locator('#slot-2').waitFor({ state: 'hidden' });
     assert.ok(await page.getByText('Hooks').isVisible());
+    await page.getByText('Clear filters').click();
+    const campaign = page.getByRole('checkbox', { name: /Crowdfunded/ });
+    const autoLoad = page.getByRole('checkbox', { name: /Auto-load/ });
+    await autoLoad.uncheck();
+    const appendCampaign = () => page.locator('main').evaluate(grid => {
+      grid.insertAdjacentHTML('beforeend', `
+        <div class="card-wrapper"><a href="/en/crowdfunding/235-grid"><img></a>
+        <a href="/en/crowdfunding/235-grid">Adaptive Grid</a></div>`);
+    });
+    await appendCampaign();
+    await page.getByText('4 of 4 loaded cards').waitFor();
+    assert.equal(await campaign.isChecked(), false);
+    await campaign.check();
+    await page.getByText('3 of 4 loaded cards').waitFor();
+    assert.equal(await page.getByText('Adaptive Grid').isVisible(), false);
+    await page.locator('[data-field=all]').fill('adaptive');
+    await page.locator('main').evaluate(grid => grid.insertAdjacentHTML('beforeend',
+      '<a href="/en/collections/321">Adaptive tools</a>'));
+    await page.getByText('1 of 5 loaded cards').waitFor();
+    await page.getByText('Clear filters').click();
+    assert.equal(await campaign.isChecked(), false);
+    assert.ok(await page.getByText('Adaptive Grid').isVisible());
+    await campaign.check();
+    await launcher.click();
+    await appendCampaign();
+    await page.waitForFunction(() => [...document.querySelectorAll('a[href*="/crowdfunding/"]')]
+      .every(link => !link.getClientRects().length));
+    await launcher.click();
+    await page.getByText('Clear filters').click();
+    const makerLab = page.getByRole('checkbox', { name: /MakerLab/ });
+    const collections = page.getByRole('checkbox', { name: /Collections/ });
+    assert.equal(await collections.isChecked(), false);
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('afterbegin', '<nav><a href="/en/collections/42">Saved items</a></nav>');
+    });
+    const discover = page.getByRole('checkbox', { name: /Discover more/ });
+    await page.locator('main').evaluate(grid => grid.insertAdjacentHTML('beforeend',
+      '<div id="suggestions"><div data-trackid="search-discover-pegboard"><a href="/en/search?keyword=box">Related searches</a></div></div>'));
+    assert.ok(await page.getByText('Related searches').isVisible());
+    await discover.check();
+    assert.equal(await page.locator('#suggestions').boundingBox(), null);
+    await page.getByText('6 of 6 loaded cards').waitFor();
+    await collections.check();
+    assert.ok(await page.getByText('Saved items').isVisible());
+    assert.equal(await page.getByText('Shelf').isVisible(), false);
+    assert.ok(await page.getByText('Hooks').isVisible());
+    await launcher.click();
+    await page.locator('main').evaluate(grid => grid.insertAdjacentHTML('beforeend',
+      '<a href="/en/collections/991-box">Box collection</a>'));
+    await page.getByText('Box collection').waitFor({ state: 'hidden' });
+    await launcher.click();
+    await campaign.check();
+    await makerLab.check();
+    await page.getByText('2 of 7 loaded cards').waitFor();
+    await page.getByText('Clear filters').click();
+    assert.ok(await page.getByText('Box collection').isVisible());
+    assert.ok(await page.getByText('Related searches').isVisible());
+    assert.equal(await collections.isChecked(), false);
+    console.log('Collections, combined filters and late arrivals passed');
+    const insertLab = () => page.locator('main').evaluate(grid => grid.insertAdjacentHTML('beforeend',
+      '<div data-trackid="makerlab-card-119"><a href="/en/makerlab/laserBoxMaker?from=search"><div class="card-wrapper">Just Launched Laser Box Maker</div></a></div>'));
+    await page.locator('main').evaluate(grid => { grid.innerHTML = '<a href="/en/models/42"><img>MakerLab box</a>'; });
+    await appendCampaign();
+    await insertLab();
+    await page.getByText('3 of 3 loaded cards').waitFor();
+    assert.equal(await makerLab.isChecked(), false);
+    assert.equal(await campaign.isChecked(), false);
+    const labSlots = page.locator('[data-trackid^="makerlab-card-"]:visible');
+    await makerLab.check();
+    assert.equal(await labSlots.count(), 0);
+    assert.ok(await page.getByText('Adaptive Grid').isVisible());
+    await campaign.check();
+    await page.getByText('1 of 3 loaded cards').waitFor();
+    assert.ok(await page.getByText('MakerLab box').isVisible());
+    await campaign.uncheck();
+    await launcher.click();
+    await insertLab();
+    await page.waitForFunction(() => document.querySelectorAll('[data-trackid].mw-filter-hidden').length === 2);
+    await launcher.click();
+    await page.getByText('Clear filters').click();
+    assert.equal(await labSlots.count(), 2);
+    await page.locator('[data-field=all]').fill('adaptive');
+    await page.getByText('1 of 4 loaded cards').waitFor();
+    assert.ok(await page.getByText('Adaptive Grid').isVisible());
+    await page.getByText('Clear filters').click();
+    console.log('Independent MakerLab and campaign toggles passed');
+    await page.locator('main').evaluate(grid => {
+      grid.innerHTML = Array.from({length: 500}, (_, i) =>
+        `<a href="/en/models/${i}"><img>${i < 3 ? 'Locking' : 'Plain'} box</a>`).join('');
+    });
+    for (let i = 0; i < 10; i++) await appendCampaign();
+    await page.getByText('510 of 510 loaded cards').waitFor();
+    await page.locator('[data-field=all]').fill('locking');
+    await page.getByText('3 of 510 loaded cards').waitFor();
+    // Lazy content can change in response to visibility changes.
+    const writes = await page.evaluate(async () => {
+      const grid = document.querySelector('main');
+      const badge = document.createElement('span');
+      let count = 0;
+      const observer = new MutationObserver(records => {
+        count += records.length;
+        badge.textContent = String(count);
+      });
+      observer.observe(grid, { attributes: true, attributeFilter: ['class'], subtree: true });
+      grid.append(badge);
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      observer.disconnect();
+      return count;
+    });
+    assert.equal(writes, 0, 'unchanged cards should not repeatedly change visibility');
+    await page.getByText('Clear filters').click();
+    console.log('510 cards, unchanged visibility writes:', writes);
+    await autoLoad.check();
     // Simulate MakerWorld appending a page when its end marker enters view.
     await page.getByText('Clear filters').click();
     await page.locator('main').evaluate(grid => {

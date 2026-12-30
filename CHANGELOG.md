@@ -2,6 +2,9 @@
 
 ## v0.3.1 Unreleased
 
+- Choose which collections, crowdfunding campaigns, MakerLab cards, and related searches to hide with four independent toggles, all off by default.
+- Keep unchanged results stable during page updates and limit auto-loading even when new cards arrive continuously.
+
 ## v0.3.0
 
 - Filter MakerWorld model and collection cards using required, optional, and excluded terms with support for quoted phrases and accent-insensitive matching.
