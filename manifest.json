@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MakerWorld Advanced Search",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Filter loaded MakerWorld search results using all, any, and excluded terms.",
   "icons": {
     "16": "icons/16.png",

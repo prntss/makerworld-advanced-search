@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.1 Unreleased
+## v0.3.1
 
 - Use the green sliders from the MakerWorld search bar as the browser extension icon.
 - Keep MakerWorld’s result tab, sorting, and filters when refining searches and filter new cards as they appear.
