@@ -112,6 +112,7 @@
   stop.addEventListener('click', () => cancelFill());
   let timer, fillTimer, run;
   let loaded = 0, matches = 0;
+  let awaitingResults = false;
 
   let resultsGrid, settleTimer;
   let lastBatchAt = -Infinity;
@@ -147,6 +148,7 @@
   }
 
   function resetFill(restore) {
+    awaitingResults = false;
     clearTimeout(fillTimer);
     fillTimer = null;
     if (run && restore) window.scrollTo({ top: run.start, behavior: 'instant' });
@@ -171,10 +173,11 @@
   }
 
   function queueFill() {
+    const submitted = awaitingResults;
     if (!automatic.checked) return cancelFill();
     resetFill(true);
     setText(progress, '');
-    setLoading(false);
+    setLoading(Boolean(submitted && matches < 24));
     fillTimer = setTimeout(() => {
       update();
       if (!loaded || matches >= 24 || document.hidden) return cancelFill();
@@ -183,7 +186,104 @@
     }, 900);
     renderNotice();
   }
+  // Carry filters across a single same-tab navigation without adding them to the URL.
+  const pendingKey = 'mw-advanced-search:pending';
+  function submitSearch(event, input) {
+    if (!input) return;
+    const query = parseSearchQuery(input.value);
+    if (!query) return;
+    const locale = location.pathname.match(/^\/([a-z]{2}(?:-[a-z]+)?)(?:\/|$)/i)?.[1];
+    const url = new URL(locale ? `/${locale}/search` : '/search', location.origin);
+    url.searchParams.set('keyword', query.keyword);
+    const hide = [...panel.querySelectorAll('.mw-hide input:checked')].map(toggle => toggle.value);
+    try {
+      sessionStorage.setItem(pendingKey, JSON.stringify({
+        ...query, original: input.value, hide, auto: automatic.checked, created: Date.now()
+      }));
+    } catch {
+      return; // Let MakerWorld handle the search if tab storage is blocked.
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cancelFill('', false);
+    setLoading(true);
+    location.assign(url.href);
+  }
+
   const searchInput = '.search-input input[type="text"]';
+  let displayedQuery;
+  function writeSearch(input, value) {
+    input.value = value;
+    // Keep the site's controlled input in sync without submitting a new search.
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function restoreSearch() {
+    if (!displayedQuery) return;
+    const { original, keyword } = displayedQuery;
+    for (const input of document.querySelectorAll(searchInput)) {
+      if (!input.value || input.value === keyword) writeSearch(input, original);
+    }
+  }
+  // Hydration can reset .value on the same node without emitting an event.
+  // Recheck briefly during startup and yield permanently to the first edit.
+  function reconcileSearch() {
+    const query = displayedQuery;
+    restoreSearch();
+    for (const delay of [150, 500, 1200, 2500, 5000, 10000]) {
+      setTimeout(() => {
+        if (displayedQuery === query) restoreSearch();
+      }, delay);
+    }
+  }
+  function clearSearchTerms() {
+    if (!displayedQuery) return;
+    const { original, keyword } = displayedQuery;
+    displayedQuery = null;
+    for (const input of document.querySelectorAll(searchInput)) {
+      if (input.value === original) writeSearch(input, keyword);
+    }
+  }
+  window.addEventListener('focusin', event => {
+    if (event.target.matches?.(searchInput)) restoreSearch();
+  }, true);
+  window.addEventListener('input', event => {
+    if (event.isTrusted && event.target.matches?.(searchInput)) displayedQuery = null;
+  }, true);
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.target.matches?.(searchInput)) submitSearch(event, event.target);
+  }, true);
+  window.addEventListener('click', event => {
+    if (event.target.closest?.('.search-input .clear-icon')) displayedQuery = null;
+    const icon = event.target.closest?.('.search-input .search-icon-box');
+    if (icon) submitSearch(event, icon.closest('.search-input').querySelector('input[type="text"]'));
+  }, true);
+
+  function takeSearch() {
+    let query;
+    try {
+      const raw = sessionStorage.getItem(pendingKey);
+      if (!raw) return;
+      sessionStorage.removeItem(pendingKey);
+      query = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!query || !/\/search\/?$/.test(location.pathname) ||
+        new URLSearchParams(location.search).get('keyword') !== query.keyword ||
+        !(Date.now() - query.created < 60000) || !Array.isArray(query.hide)) return;
+    if (typeof query.original === 'string') {
+      displayedQuery = query;
+      reconcileSearch();
+    }
+    inputs.all.value = query.all;
+    inputs.excluded.value = query.excluded;
+    for (const toggle of [...typeFilters, hideDiscover]) toggle.checked = query.hide.includes(toggle.value);
+    automatic.checked = query.auto;
+    return true;
+  }
+
   function cardFor(link) {
     // The thumbnail and title share a card. Hide its grid slot so results reflow.
     const design = link.closest('.js-design-card');
@@ -262,9 +362,10 @@
       loaded = cards.size;
       matches = matched;
       resultsGrid = cards.values().next().value?.parentElement;
-      if (loaded > previousCount && (previousCount || run)) {
+      if (loaded > previousCount && (previousCount || awaitingResults || run)) {
         lastBatchAt = performance.now();
       }
+      if (awaitingResults && loaded) queueFill();
       if (run && matches >= 24) cancelFill();
       else if (run && loaded > run.before) {
         // Schedule once per batch even if cards continue streaming in.
@@ -286,6 +387,9 @@
   }
   window.addEventListener('pagehide', () => cancelFill('', false));
   window.navigation?.addEventListener('currententrychange', () => {
+    if (displayedQuery && new URLSearchParams(location.search).get('keyword') !== displayedQuery.keyword) {
+      displayedQuery = null;
+    }
     cancelFill('', false);
     update();
   });
@@ -305,6 +409,7 @@
   }
   panel.querySelector('footer button').addEventListener('click', () => {
     cancelFill();
+    clearSearchTerms();
     hideDiscover.checked = false;
     for (const toggle of typeFilters) toggle.checked = false;
     for (const input of Object.values(inputs)) input.value = '';
@@ -329,11 +434,17 @@
     if (!launcher.isConnected || records.some(record => [...record.addedNodes].some(node =>
       node.nodeType === Node.ELEMENT_NODE && (node.matches(searchInput) || node.querySelector(searchInput))))) {
       mountLauncher();
+      restoreSearch();
     }
     if (timer || (panel.hidden && !hideDiscover.checked && !hasTypeFilter() &&
         !Object.values(inputs).some(input => input.value))) return;
     if (records.some(affectsResults)) schedule();
   }).observe(document.body, { childList: true, characterData: true, subtree: true });
   mountLauncher();
+  awaitingResults = takeSearch();
+  if (awaitingResults) {
+    setLoading(true);
+    fillTimer = setTimeout(() => cancelFill(), 10000);
+  }
   update();
 })();
