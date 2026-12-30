@@ -1,5 +1,7 @@
 # Changelog
 
+## v0.3.1 Unreleased
+
 ## v0.3.0
 
 - Filter MakerWorld model and collection cards using required, optional, and excluded terms with support for quoted phrases and accent-insensitive matching.
