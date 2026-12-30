@@ -14,3 +14,17 @@ function matchesTerms(text, all, any, excluded) {
     !excluded.some(term => value.includes(term));
 }
 if (typeof module !== 'undefined') module.exports = { parseTerms, matchesTerms };
+
+// Operators only apply at word boundaries, so names like snap-fit and C++ survive.
+function parseSearchQuery(value) {
+  const base = [], all = [], excluded = [];
+  for (const token of value.match(/[+-]?"[^"]+"|[^\s,]+/g) || []) {
+    if (/^[+-][^+\-]/.test(token)) {
+      (token[0] === '+' ? all : excluded).push(token.slice(1));
+    } else {
+      base.push(token);
+    }
+  }
+  if (!base.length || !(all.length || excluded.length)) return null;
+  return { keyword: base.join(' '), all: all.join(', '), excluded: excluded.join(', ') };
+}

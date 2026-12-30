@@ -16,6 +16,71 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
       body: '<div class="search-input" style="position:sticky;top:0;display:flex;z-index:1"><div class="search-icon-box"><svg width="16" height="16"></svg></div><input type="text"></div><main><a href="/en/models/123-test"><img>Skadis bracket</a><a href="/en/collections/456">Shelf</a></main>'
     }));
     const launcher = page.locator('.search-input #mw-advanced-button');
+    await page.route('https://makerworld.com/fr/**', route => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<div class="search-input"><div class="input-wrapper">
+        <button class="search-icon-box"><span>Search</span></button><input type="text">
+        </div></div><main>
+        <a href="/fr/models/1"><img>Pegboard wall mount system</a>
+        <a href="/fr/models/2"><img>IKEA system</a>
+        <a href="/fr/models/3"><img>SKÅDIS system</a>
+        <a href="/fr/models/4"><img>Pegboard hook</a></main>
+        <script>
+          document.querySelector('input').value = new URLSearchParams(location.search).get('keyword') || '';
+          document.querySelector('input').onkeydown = e => {
+            if (e.key === 'Enter') document.title = 'Native search';
+          };
+        </script>`
+    }));
+    await page.goto('https://makerworld.com/fr/home');
+    const search = page.locator('.search-input input');
+    await launcher.click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#mw-advanced-search').isVisible(), false);
+    await search.fill('snap-fit C++');
+    await search.press('Enter');
+    assert.equal(await page.title(), 'Native search');
+    await launcher.click();
+    await page.getByRole('checkbox', { name: /Auto-load/ }).uncheck();
+    await page.getByRole('checkbox', { name: /Collections/ }).check();
+    await search.fill('pegboard +system -skadis, -ikea');
+    await search.press('Enter');
+    await page.waitForURL('https://makerworld.com/fr/search?keyword=pegboard');
+    await launcher.click();
+    assert.equal(await search.inputValue(), 'pegboard +system -skadis, -ikea');
+    assert.equal(await page.locator('[data-field=all]').inputValue(), 'system');
+    assert.equal(await page.locator('[data-field=excluded]').inputValue(), 'skadis, ikea');
+    assert.equal(await page.getByRole('checkbox', { name: /Auto-load/ }).isChecked(), false);
+    assert.equal(await page.getByRole('checkbox', { name: /Collections/ }).isChecked(), true);
+    assert.deepEqual(await page.locator('main a:visible').allTextContents(), ['Pegboard wall mount system']);
+    await search.fill('snap-fit pegboard +"wall mount" -"desk stand"');
+    await page.getByText('Search', { exact: true }).click();
+    await page.waitForURL('https://makerworld.com/fr/search?keyword=snap-fit+pegboard');
+    await page.getByText('Pegboard hook').waitFor({state: 'hidden'});
+    assert.deepEqual(await page.locator('main a:visible').allTextContents(), ['Pegboard wall mount system']);
+    assert.equal(await search.inputValue(), 'snap-fit pegboard +"wall mount" -"desk stand"');
+    await search.fill('pegboard +"wall mount"');
+    await search.press('Enter');
+    await page.waitForURL('https://makerworld.com/fr/search?keyword=pegboard');
+    await launcher.click();
+    assert.equal(await search.inputValue(), 'pegboard +"wall mount"');
+    // Hydration writes the URL keyword back to the existing input without an input event.
+    await search.evaluate(input => { input.value = 'pegboard'; });
+    await page.waitForFunction(() => document.querySelector('.search-input input').value === 'pegboard +"wall mount"');
+    await search.evaluate(input => {
+      const replacement = input.cloneNode();
+      replacement.value = 'pegboard';
+      input.replaceWith(replacement);
+    });
+    await page.waitForFunction(() => document.querySelector('.search-input input').value === 'pegboard +"wall mount"');
+    await page.getByText('Clear filters').click();
+    assert.equal(await search.inputValue(), 'pegboard');
+    await search.fill('new draft');
+    await page.getByText('Clear filters').click();
+    assert.equal(await search.inputValue(), 'new draft');
+    await page.reload();
+    assert.equal(await page.locator('main a:visible').count(), 4);
+    console.log('Native search, Enter, icon, quoted phrases and reset passed');
     for (const path of ['/en/search/models?keyword=test', '/en/models/123-test', '/en', '/search']) {
       await page.goto('https://makerworld.com' + path);
       console.log(path, 'launcher visible:', await launcher.isVisible());
