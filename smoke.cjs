@@ -81,6 +81,55 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
     await page.reload();
     assert.equal(await page.locator('main a:visible').count(), 4);
     console.log('Native search, Enter, icon, quoted phrases and reset passed');
+    // Native tab, sort and filter controls change the URL without replacing the document.
+    await page.goto('https://makerworld.com/fr/search/models?keyword=box&orderBy=downloadCount&model_tag=custom&page=3');
+    await search.fill('pegboard +system -ikea');
+    await search.press('Enter');
+    await page.waitForURL(url => url.searchParams.get('keyword') === 'pegboard');
+    const target = new URL(page.url());
+    assert.equal(target.pathname, '/fr/search/models');
+    assert.equal(target.searchParams.get('orderBy'), 'downloadCount');
+    assert.equal(target.searchParams.get('model_tag'), 'custom');
+    assert.equal(target.searchParams.has('page'), false);
+    await launcher.click();
+    await page.getByRole('checkbox', { name: /Auto-load/ }).uncheck();
+    await launcher.click();
+    await page.evaluate(() => {
+      history.pushState({}, '', '/fr/search/models?keyword=pegboard&orderBy=likes&model_tag=custom');
+      document.querySelector('.search-input input').value = 'pegboard';
+      const grid = document.querySelector('main');
+      grid.prepend(grid.children[2]);
+    });
+    await page.waitForFunction(() => document.querySelector('.search-input input').value === 'pegboard +system -ikea');
+    assert.deepEqual(await page.locator('main a:visible').allTextContents(),
+      ['SKÅDIS system', 'Pegboard wall mount system']);
+    await page.evaluate(() => {
+      history.pushState({}, '', '/fr/search/collections?keyword=pegboard');
+      document.querySelector('.search-input input').value = 'pegboard';
+      document.querySelector('main').innerHTML =
+        '<a href="/fr/collections/1">Shelf system</a><a href="/fr/collections/2">IKEA system</a>';
+    });
+    await page.waitForFunction(() => document.querySelector('.search-input input').value === 'pegboard +system -ikea');
+    await page.getByText('IKEA system').waitFor({state: 'hidden'});
+    assert.deepEqual(await page.locator('main a:visible').allTextContents(), ['Shelf system']);
+    // A newly loaded batch should be filtered by the next paint.
+    assert.equal(await page.evaluate(async () => {
+      const card = document.createElement('a');
+      card.href = '/fr/collections/3';
+      card.textContent = 'IKEA shelf system';
+      document.querySelector('main').append(card);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return card.getClientRects().length;
+    }), 0);
+    await page.goBack();
+    assert.equal(new URL(page.url()).searchParams.get('model_tag'), 'custom');
+    await page.goForward();
+    assert.equal(new URL(page.url()).pathname, '/fr/search/collections');
+    await search.fill('unfinished draft');
+    await page.evaluate(() => history.replaceState({}, '', '?keyword=pegboard&orderBy=likes'));
+    await page.waitForTimeout(300);
+    assert.equal(await search.inputValue(), 'unfinished draft');
+    console.log('Native sort, filter, tab, history, result order and draft checks passed');
     for (const path of ['/en/search/models?keyword=test', '/en/models/123-test', '/en', '/search']) {
       await page.goto('https://makerworld.com' + path);
       console.log(path, 'launcher visible:', await launcher.isVisible());
@@ -262,9 +311,11 @@ const extensionDir = process.env.EXTENSION_DIR || __dirname;
         if (entries.some(entry => entry.isIntersecting) && id < 142) appendBatch();
       }).observe(marker);
     });
+    await page.evaluate(() => scrollTo(0, 100));
     await page.locator('[data-field=all]').fill('hook');
     await page.getByText('24 of 42 loaded cards').waitFor({ timeout: 6000 });
-    assert.equal(await page.evaluate(() => scrollY), 0);
+    assert.equal(await page.evaluate(() => scrollY), 100);
+    await page.evaluate(() => scrollTo(0, 0));
     assert.equal(await page.locator('main a:visible').count(), 24);
     assert.equal(await loading.isVisible(), false);
     assert.equal(await notice.isVisible(), false);
