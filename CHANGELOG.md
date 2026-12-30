@@ -1,5 +1,7 @@
 # Changelog
 
+## v0.3.2 Unreleased
+
 ## v0.3.1
 
 - Use the green sliders from the MakerWorld search bar as the browser extension icon.
