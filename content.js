@@ -188,12 +188,17 @@
   }
   // Carry filters across a single same-tab navigation without adding them to the URL.
   const pendingKey = 'mw-advanced-search:pending';
+  const onSearchPage = () => /^\/(?:[^/]+\/)?search(?:\/|$)/.test(location.pathname);
   function submitSearch(event, input) {
     if (!input) return;
     const query = parseSearchQuery(input.value);
     if (!query) return;
     const locale = location.pathname.match(/^\/([a-z]{2}(?:-[a-z]+)?)(?:\/|$)/i)?.[1];
-    const url = new URL(locale ? `/${locale}/search` : '/search', location.origin);
+    // Keep the current result tab, sort order and native filters when refining a search.
+    const url = onSearchPage() ? new URL(location.href) :
+      new URL(locale ? `/${locale}/search` : '/search', location.origin);
+    url.hash = '';
+    url.searchParams.delete('page');
     url.searchParams.set('keyword', query.keyword);
     const hide = [...panel.querySelectorAll('.mw-hide input:checked')].map(toggle => toggle.value);
     try {
@@ -218,7 +223,7 @@
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function restoreSearch() {
-    if (!displayedQuery) return;
+    if (!displayedQuery || !onSearchPage()) return;
     const { original, keyword } = displayedQuery;
     for (const input of document.querySelectorAll(searchInput)) {
       if (!input.value || input.value === keyword) writeSearch(input, original);
@@ -226,12 +231,14 @@
   }
   // Hydration can reset .value on the same node without emitting an event.
   // Recheck briefly during startup and yield permanently to the first edit.
+  let reconciliation = 0;
   function reconcileSearch() {
+    const revision = ++reconciliation;
     const query = displayedQuery;
     restoreSearch();
     for (const delay of [150, 500, 1200, 2500, 5000, 10000]) {
       setTimeout(() => {
-        if (displayedQuery === query) restoreSearch();
+        if (revision === reconciliation && displayedQuery === query) restoreSearch();
       }, delay);
     }
   }
@@ -270,7 +277,7 @@
     } catch {
       return;
     }
-    if (!query || !/\/search\/?$/.test(location.pathname) ||
+    if (!query || !onSearchPage() ||
         new URLSearchParams(location.search).get('keyword') !== query.keyword ||
         !(Date.now() - query.created < 60000) || !Array.isArray(query.hide)) return;
     if (typeof query.original === 'string') {
@@ -315,7 +322,7 @@
     const hasTerms = Boolean(all.length || any.length || excluded.length);
     const filterCards = hasTypeFilter() || hasTerms;
     const active = filterCards || hideDiscover.checked;
-    const onSearch = /^\/(?:[^/]+\/)?search(?:\/|$)/.test(location.pathname);
+    const onSearch = onSearchPage();
     if (!onSearch || !filterCards) {
       clearTimeout(settleTimer);
       resultsGrid = null;
@@ -383,12 +390,20 @@
     setText(status, cards.size ? `${matched} of ${cards.size} loaded cards` : 'No cards detected yet.');
   }
   function schedule() {
-    if (!timer) timer = setTimeout(() => { timer = null; update(); }, 200);
+    if (!timer) timer = requestAnimationFrame(() => { timer = null; update(); });
   }
   window.addEventListener('pagehide', () => cancelFill('', false));
   window.navigation?.addEventListener('currententrychange', () => {
-    if (displayedQuery && new URLSearchParams(location.search).get('keyword') !== displayedQuery.keyword) {
-      displayedQuery = null;
+    if (displayedQuery && onSearchPage()) {
+      if (new URLSearchParams(location.search).get('keyword') === displayedQuery.keyword) {
+        reconcileSearch();
+      } else {
+        // A different native search should not inherit the previous query's operators.
+        for (const key of ['all', 'excluded']) {
+          if (inputs[key].value === displayedQuery[key]) inputs[key].value = '';
+        }
+        displayedQuery = null;
+      }
     }
     cancelFill('', false);
     update();

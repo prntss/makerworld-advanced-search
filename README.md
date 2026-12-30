@@ -16,7 +16,7 @@ Type `pegboard +"wall mount" -skadis -ikea` and press Enter or click the magnify
 - `+"wall mount"` requires the exact phrase. Use `+` for single words too.
 - `-skadis -ikea` hides cards containing either word.
 
-The full query stays editable. Matching ignores case and accents.
+The full query stays editable. Refining it keeps the current MakerWorld tab, filters, and sort order. Matching ignores case and accents.
 
 ## Filters
 
